@@ -13,7 +13,7 @@ By isolating legacy 32-bit (`i386`) and Ubuntu 24.04 runtime libraries inside th
 | **Custom IC / VLSI** | **Magic VLSI** + **ngspice** | `/opt/vlsi` | Compiled from source with XSPICE, CIDER, and `~/.magicrc` SPICE macro (`s`) integration |
 | **Intel / Altera FPGA** | **Quartus II 13.1** + **ModelSim-Altera** | `/opt/altera/13.1` | Includes 32-bit `i386` multiarch libs and `vco` kernel patch |
 | **Intel / Altera FPGA** | **Quartus Prime Lite** (`25.1std` / `20.1.1`) | `/opt/altera_lite` | Supports Questa-Altera (`25.1std`) or ModelSim-Altera (`20.1.1`) |
-| **AMD / Xilinx FPGA** | **Vivado** & **Vitis** | `/opt/Xilinx` | Unattended batch installation via `xsetup` + `vivado_batch.txt` |
+| **AMD / Xilinx FPGA** | **Vivado**, **Vitis**, **ISE 14.7** | **AMD / Xilinx FPGA** | **Vivado** & **Vitis** | `/opt/Xilinx` | Web installer (2025.2 / latest) + ISE 14.7 Unattended batch installation via `xsetup` + `vivado_batch.txt` DocNav support | **DocNav** | `/opt/Xilinx` | Includes ISE 14.7 `libstdc++` fix and DocNav desktop launchers |
 | **System Modeling** | **MathWorks MATLAB** | `/opt/MATLAB` | Unattended CLI installation via MathWorks Package Manager (`mpm`) |
 
 ---
@@ -52,22 +52,18 @@ sudo apt update && sudo apt install -y podman distrobox curl wget python3 python
 Clone the repository and run the interactive setup script:
 
 ```bash
-git clone https://github.com<YOUR_GITHUB_USERNAME>/EdaBox2404.git
+git clone https://github.com/DrFuzzy/EdaBox2404.git
 cd EdaBox2404
 ./setup_eda_box.sh
 ```
 
-When prompted, select which tools you want to download and install into `/opt` (or choose `7` to skip downloads if your `/opt` directory is already populated):
+When prompted, choose how to handle `/opt` and pick tools to install:
 
-```text
-Select /opt tools to download & install:
-  1) Magic VLSI + ngspice
-  2) Quartus II 13.1 + ModelSim-Altera
-  3) Quartus Prime Lite (25.1std or 20.1.1 w/ ModelSim)
-  4) MathWorks MATLAB (R2025b)
-  5) AMD Vivado / Vitis (requires local .bin + vivado_batch.txt)
-  6) All of the above   7) None (skip downloads)
-```
+- Mode `1`: Use existing `/opt` only (container + launchers)
+- Mode `2`: Keep existing `/opt` and install extra tools
+- Mode `3`: Fresh setup into `/opt`
+
+Tool choices (for Modes `2` and `3`): `1` Magic+ngspice, `2` Quartus 13.1, `3` Quartus Lite, `4` MATLAB, `5` Vivado/Vitis, `6` ISE 14.7, `7` All.
 
 ### 2. Windows (via WSL2)
 Double-click **`setup_eda_box.bat`** (or run it from Command Prompt/PowerShell). It will:

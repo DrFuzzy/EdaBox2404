@@ -3,14 +3,26 @@ set -e
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_DIR"
 
-echo "Select /opt tools to download & install:"
-echo "  1) Magic VLSI + ngspice"
-echo "  2) Quartus II 13.1 + ModelSim-Altera"
-echo "  3) Quartus Prime Lite (25.1std or 20.1.1 w/ ModelSim)"
-echo "  4) MathWorks MATLAB (R2025b)"
-echo "  5) AMD Vivado / Vitis (requires local .bin + vivado_batch.txt)"
-echo "  6) All of the above   7) None (skip downloads)"
-read -rp "Choices (e.g. '1 3' or '7'): " CHOICES
+echo "How would you like to configure /opt?"
+echo "  1) Use existing /opt only (build container + generate launchers)"
+echo "  2) Use existing /opt AND download/install extra tools"
+echo "  3) Fresh setup (download/install selected tools into /opt)"
+read -rp "Select mode [1/2/3, default 1]: " MODE
+MODE="${MODE:-1}"
+
+CHOICES=""
+if [[ "$MODE" == "2" || "$MODE" == "3" ]]; then
+  echo ""
+  echo "Select tools to download & install:"
+  echo "  1) Magic VLSI + ngspice"
+  echo "  2) Quartus II 13.1 + ModelSim-Altera"
+  echo "  3) Quartus Prime Lite (25.1std or 20.1.1 w/ ModelSim)"
+  echo "  4) MathWorks MATLAB (R2025b or custom)"
+  echo "  5) AMD Vivado & Vitis (2025.2 or latest web installer)"
+  echo "  6) Xilinx ISE 14.7 (native Linux release)"
+  echo "  7) All of the above"
+  read -rp "Enter choice(s) separated by spaces (e.g. '1 5'): " CHOICES
+fi
 
 podman build -t edabox2404:latest .
 distrobox assemble create --file distrobox.ini
@@ -34,7 +46,6 @@ install_magic_spice() {
     ./configure --prefix=/opt/vlsi && make -j$(nproc) && make install && rm -rf /tmp/magic
   '
 }
-
 install_quartus13() {
   sudo mkdir -p /opt/altera/13.1 && sudo chown -R "$USER:$USER" /opt/altera
   TAR="/tmp/Quartus-web-13.1.0.162-linux.tar"
@@ -67,6 +78,7 @@ install_quartus_lite() {
   [ -f "$VCO" ] && chmod u+w "$VCO" && sed -i 's/linux_rh60/linux/g; s/MTI_VCO_MODE:-""/MTI_VCO_MODE:-"32"/g' "$VCO"
   rm -rf /tmp/qlite "$TAR"
 }
+
 install_matlab() {
   read -rp "MATLAB release [R2025b]: " REL; REL="${REL:-R2025b}"
   sudo mkdir -p "/opt/MATLAB/$REL" && sudo chown -R "$USER:$USER" "/opt/MATLAB/$REL"
@@ -77,14 +89,40 @@ install_matlab() {
 }
 
 install_amd() {
-  read -rp "Path to AMD Unified Installer .bin: " BIN
-  [ -f "$BIN" ] && [ -f vivado_batch.txt ] || { echo "Need valid .bin and vivado_batch.txt"; return 1; }
-  sudo mkdir -p /opt/Xilinx && sudo chown -R "$USER:$USER" /opt/Xilinx && chmod +x "$BIN"
+  echo "  a) 2025.2 (AMD Unified Web Installer)"
+  echo "  b) Latest / Custom AMD Web Installer URL"
+  read -rp "Select Vivado & Vitis option [a/b, default a]: " AVER
+  if [[ "$AVER" == "b" ]]; then
+    read -rp "Paste AMD Linux Web Installer download URL: " AMD_URL
+  else
+    AMD_URL="https://xilinx.com""/member/forms/download/xef.html?filename=FPGAs_AdaptiveSoCs_Unified_SDI_2025.2_Lin64.bin"
+  fi
+  sudo mkdir -p /opt/Xilinx && sudo chown -R "$USER:$USER" /opt/Xilinx
+  BIN="/tmp/amd_unified_web.bin"
+  wget -c "$AMD_URL" -O "$BIN" && chmod +x "$BIN"
   "$BIN" --target /tmp/amd --noexec
-  distrobox enter edabox2404 -- /tmp/amd/xsetup --agree XilinxEULA,3rdPartyEULA --batch Install --config "$REPO_DIR/vivado_batch.txt"
-  rm -rf /tmp/amd
+  if [ -f "$REPO_DIR/vivado_batch.txt" ]; then
+    distrobox enter edabox2404 -- /tmp/amd/xsetup -b AuthTokenGen
+    distrobox enter edabox2404 -- /tmp/amd/xsetup --agree XilinxEULA,3rdPartyEULA --batch Install --config "$REPO_DIR/vivado_batch.txt"
+  else
+    distrobox enter edabox2404 -- /tmp/amd/xsetup
+  fi
+  rm -rf /tmp/amd "$BIN"
 }
 
+install_ise147() {
+  read -rp "Paste Xilinx ISE 14.7 Linux .tar download URL: " ISE_URL
+  sudo mkdir -p /opt/Xilinx/14.7 && sudo chown -R "$USER:$USER" /opt/Xilinx
+  TAR="/tmp/Xilinx_ISE_DS_Lin_14.7_1015_1.tar"
+  wget -c "$ISE_URL" -O "$TAR"
+  mkdir -p /tmp/ise147 && tar -xf "$TAR" -C /tmp/ise147
+  XSET=$(find /tmp/ise147 -name xsetup | head -n 1)
+  distrobox enter edabox2404 -- "$XSET"
+  for L in /opt/Xilinx/14.7/ISE_DS/ISE/lib/lin64/libstdc++.so.6 /opt/Xilinx/14.7/ISE_DS/common/lib/lin64/libstdc++.so.6; do
+    [ -f "$L" ] && mv "$L" "$L.bak"
+  done
+  rm -rf /tmp/ise147 "$TAR"
+}
 for C in $CHOICES; do
   case "$C" in
     1) install_magic_spice ;;
@@ -92,7 +130,8 @@ for C in $CHOICES; do
     3) install_quartus_lite ;;
     4) install_matlab ;;
     5) install_amd ;;
-    6) install_magic_spice; install_quartus13; install_quartus_lite; install_matlab; install_amd ;;
+    6) install_ise147 ;;
+    7) install_magic_spice; install_quartus13; install_quartus_lite; install_matlab; install_amd; install_ise147 ;;
   esac
 done
 
@@ -105,7 +144,7 @@ ICON_DIR="$HOME/.local/share/icons"
 APP_DIR="$HOME/.local/share/applications"
 DESK_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
 mkdir -p "$ICON_DIR" "$APP_DIR" "$DESK_DIR"
-[ -f "$REPO_DIR/assets/magic-vlsi.png" ] && cp -f "$REPO_DIR/assets/magic-vlsi.png" "$ICON_DIR/magic-vlsi.png"
+cp -f "$REPO_DIR/assets/"*.png "$ICON_DIR/" 2>/dev/null || true
 
 make_icon() {
   for DIR in "$APP_DIR" "$DESK_DIR"; do
@@ -122,6 +161,16 @@ make_icon "ngspice-edabox2404" "ngspice (edabox2404)" "export PATH=\$PATH:/opt/v
 
 for B in /opt/Xilinx/Vivado/*/bin/vivado; do [ -f "$B" ] && V=$(basename "$(dirname "$(dirname "$B")")") && make_icon "vivado-$V-edabox2404" "Vivado $V" "unset SESSION_MANAGER; export QT_QPA_PLATFORM=xcb; source /opt/Xilinx/Vivado/$V/settings64.sh && vivado" "/opt/Xilinx/Vivado/$V/doc/images/vivado_logo.ico" "false"; done
 for B in /opt/Xilinx/Vitis/*/bin/vitis; do [ -f "$B" ] && V=$(basename "$(dirname "$(dirname "$B")")") && make_icon "vitis-$V-edabox2404" "Vitis $V" "unset SESSION_MANAGER; export QT_QPA_PLATFORM=xcb; source /opt/Xilinx/Vitis/$V/settings64.sh && vitis" "/opt/Xilinx/Vitis/$V/doc/images/vitis_logo.ico" "false"; done
+if [ -f /opt/Xilinx/14.7/ISE_DS/settings64.sh ]; then
+  ISE_ICO=$(find /opt/Xilinx/14.7 -type f \( -iname "*ise*.png" -o -iname "*.ico" \) 2>/dev/null | head -n 1)
+  [ -n "$ISE_ICO" ] && python3 -c "from PIL import Image; Image.open('$ISE_ICO').convert('RGBA').save('$ICON_DIR/ise-14.7.png')" 2>/dev/null && ISE_ICO="$ICON_DIR/ise-14.7.png" || ISE_ICO="applications-electronics"
+  make_icon "ise-14.7-edabox2404" "Xilinx ISE 14.7" "unset SESSION_MANAGER; export QT_QPA_PLATFORM=xcb; source /opt/Xilinx/14.7/ISE_DS/settings64.sh && ise" "$ISE_ICO" "false"
+fi
+if [ -x /opt/Xilinx/DocNav/docnav ]; then
+  DICO=$(find /opt/Xilinx/DocNav -type f \( -iname "*.png" -o -iname "*.ico" \) 2>/dev/null | head -n 1)
+  [ -n "$DICO" ] && python3 -c "from PIL import Image; Image.open('$DICO').convert('RGBA').save('$ICON_DIR/docnav.png')" 2>/dev/null && DICO="$ICON_DIR/docnav.png" || DICO="applications-electronics"
+  make_icon "docnav-edabox2404" "Documentation Navigator" "unset SESSION_MANAGER; export QT_QPA_PLATFORM=xcb; /opt/Xilinx/DocNav/docnav" "$DICO" "false"
+fi
 for B in /opt/MATLAB/*/bin/matlab; do [ -f "$B" ] && V=$(basename "$(dirname "$(dirname "$B")")") && make_icon "matlab-$V-edabox2404" "MATLAB $V" "unset SESSION_MANAGER; export QT_QPA_PLATFORM=xcb; $B -desktop" "/opt/MATLAB/$V/bin/glnxa64/cef_resources/matlab_icon.png" "false"; done
 
 SALT_ENV=""; [ -f /usr/local/flexlm/licenses/LR-289296_License.dat ] && SALT_ENV="export SALT_LICENSE_SERVER=/usr/local/flexlm/licenses/LR-289296_License.dat; "
